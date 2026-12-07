@@ -605,7 +605,7 @@
       role="button" tabindex="0" aria-haspopup="dialog" title="View, search and manage saved notes">
       <span id="log-count">0</span> Notes
     </div>
-    <div class="log-pill danger" onclick="clearSessionLog()" title="Clear session log">Clear</div>
+    <div class="log-pill danger" onclick="clearSessionLog()" title="Delete all saved notes">Clear All Notes</div>
   </div>
 </div>
 
@@ -914,7 +914,7 @@
       <div class="card-title">Outcome &amp; Next Steps</div>
 
       <div class="field">
-        <label>Call Outcome</label>
+        <label>Call Outcome *</label>
         <div id="outcome-badges" class="badge-grid"></div>
         <select id="outcome" style="display:none"></select>
       </div>
@@ -1016,7 +1016,7 @@
           </div>
           <div class="field">
             <label for="kci-date">KCI Date</label>
-            <input id="kci-date" type="date" value="2026-11-06">
+            <input id="kci-date" type="date">
           </div>
         </div>
       </div>
@@ -1050,6 +1050,7 @@
 
 </div>
 
+  </div><!-- /.page-shell -->
 <div id="notes-manager" class="notes-manager" aria-hidden="true"
   onclick="if(event.target === this) closeNotesManager()">
   <section class="notes-manager-panel" role="dialog" aria-modal="true" aria-labelledby="notes-manager-title">
@@ -1068,12 +1069,20 @@
 </div>
 
 <div class="footer">BT Call Notes Generator — offline tool — no data leaves this page</div>
+  </div><!-- /.page -->
 
 <script>
 // ═══════════════════════════════════════════════════════════════════
 // THEME TOGGLE (light / dark glass)
 // ═══════════════════════════════════════════════════════════════════
 const THEME_KEY = 'bt_notes_theme';
+
+function localISODate(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
@@ -1142,7 +1151,7 @@ document.addEventListener('visibilitychange', () => {
 
 (function setDateTime() {
   const now = new Date();
-  document.getElementById('call-date').value = now.toISOString().split('T')[0];
+  document.getElementById('call-date').value = localISODate(now);
   startCallTimeClock();
 })();
 
@@ -1181,7 +1190,8 @@ function createCallNoteKey(identity) {
   return JSON.stringify([
     normalizeNoteIdentityPart(identity.serviceId),
     normalizeNoteIdentityPart(identity.customerName),
-    normalizeNoteIdentityPart(identity.mobile)
+    normalizeNoteIdentityPart(identity.mobile),
+    normalizeNoteIdentityPart(identity.callDate)
   ]);
 }
 
@@ -1444,12 +1454,19 @@ function saveScratchpad() {
 function copyScratchpad() {
   const el = document.getElementById('scratchpad');
   if (!el || !el.value) return;
+  if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+    alert('Clipboard access is unavailable in this browser context.');
+    return;
+  }
   navigator.clipboard.writeText(el.value).then(() => {
     const btn = document.getElementById('scratchpad-copy-btn');
     if (!btn) return;
     const original = btn.textContent;
     btn.textContent = '✓ Copied!';
     setTimeout(() => btn.textContent = original, 2000);
+  }).catch(error => {
+    console.error('Unable to copy scratchpad.', error);
+    alert('The scratchpad could not be copied. Check clipboard permissions and try again.');
   });
 }
 
@@ -1484,9 +1501,9 @@ function downloadAllNotes() {
   const sep = '\n' + '='.repeat(60) + '\n';
   const txt = log.map((e, i) => {
     const ts = new Date(e.ts).toLocaleString('en-GB');
-    return `NOTE ${i+1} - ${e.type.toUpperCase()} - ${e.refLabel} - ${ts}\n\n${e.text}`;
+    return `NOTE ${i+1} - ${String(e.type || 'note').toUpperCase()} - ${e.refLabel || 'Saved note'} - ${ts}\n\n${e.text || ''}`;
   }).join(sep);
-  const date = new Date().toISOString().split('T')[0];
+  const date = localISODate();
   triggerDownload(txt, 'BT_Shift_Notes_' + date + '.txt');
 }
 
@@ -1535,12 +1552,18 @@ async function triggerDownload(text, filename) {
       return;
     } catch (error) {
       if (error.name === 'AbortError') return;
-      alert(`Could not save the note in BT Notes Folder: ${error.message}`);
+      notesDirectoryHandle = null; // forget a stale or blocked folder so the next save asks again
+      alert(`Could not save to BT Notes Folder (${error.message}). A normal browser download will be used instead.`);
+      downloadViaBlob(text, filename);
       return;
     }
   }
 
   alert('This browser cannot save directly to a Desktop folder. The file will use your browser download settings; move it to Desktop\\BT Notes Folder if needed.');
+  downloadViaBlob(text, filename);
+}
+
+function downloadViaBlob(text, filename) {
   const blob = new Blob([text], { type:'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2153,11 +2176,11 @@ const ADDITIONAL_ACTIONS = [
 ];
 
 const NOTE_MAP = {
-  'Check MSO / Area Outage':           'Checked for any Major Service Outage (MSO) or exchange event in the area - none confirmed.',
-  'Verify Account Status':             'Confirmed account is active with no billing suspension in place.',
-  'Reboot Hub and ONT':                'Advised customer to reboot hub and ONT; confirmed service reconnection following reboot.',
+  'Check MSO / Area Outage':           'Checked for any Major Service Outage (MSO) or exchange event in the area.',
+  'Verify Account Status':             'Verified account status.',
+  'Reboot Hub and ONT':                'Advised customer to reboot hub and ONT.',
   'Check Hub LEDs':                    'Reviewed hub LED status with customer to identify fault indicators.',
-  'Green Light on Router':             'Checked router status light with customer - confirmed solid green, indicating sync is present.',
+  'Green Light on Router':             'Checked router status light with customer.',
   'Test from Master Socket / NTE':     'Advised customer to test from the master socket / NTE to rule out internal wiring as a cause.',
   'Run BQT / Line Test':               'Ran BQT / automated line test and reviewed results with customer.',
   'Raise Openreach Fault':             'Raised Openreach fault for engineering investigation.',
@@ -2174,26 +2197,26 @@ const NOTE_MAP = {
   'BQT During Fault Window':           'Ran BQT / line test during active fault window; results captured for investigation.',
   'Raise Openreach Fault - Intermittent': 'Raised Openreach fault for intermittent connectivity investigation.',
   'Inspect NTE / Master Socket':       'Advised customer to inspect the NTE / master socket for damage or loose connections.',
-  'Check ONT Status (FTTP)':           'Checked ONT status lights with customer and confirmed current state.',
-  'Check DSL Light on Hub':            'Checked DSL / WAN light on hub with customer - no sync confirmed.',
-  'Raise Openreach Fault - No Sync':   'Raised Openreach fault - no sync on line confirmed.',
-  'Confirm Issue is WiFi Not Broadband':'Confirmed the reported issue is WiFi-specific, not a broadband connectivity fault.',
+  'Check ONT Status (FTTP)':           'Checked ONT status lights with customer.',
+  'Check DSL Light on Hub':            'Checked DSL / WAN light on hub with customer.',
+  'Raise Openreach Fault - No Sync':   'Raised Openreach fault for no sync on line.',
+  'Confirm Issue is WiFi Not Broadband':'Checked whether the reported issue is WiFi-specific rather than a broadband connectivity fault.',
   'Run Wired Speed Test':              'Ran speed test via wired Ethernet connection to confirm broadband performance.',
   'Check WiFi Signal at Location':     'Discussed WiFi signal strength at the affected location with customer.',
-  'Reboot Hub':                        'Advised customer to reboot the hub; confirmed reconnection.',
+  'Reboot Hub':                        'Advised customer to reboot the hub.',
   'Check for WiFi Interference':       'Discussed potential sources of wireless interference with customer.',
   'Advise Hub Placement / WiFi Disc':  'Advised on optimal hub placement; discussed WiFi disc / extender options if coverage is insufficient.',
   'Check Line Status in Systems':      'Checked line and service status in internal systems.',
-  'Verify Service Active on Account':  'Confirmed service is active and correctly provisioned on the account.',
+  'Verify Service Active on Account':  'Verified service status and account provisioning.',
   'Power Cycle Handset':               'Advised customer to power cycle the handset and base station.',
   'Test with Different Handset':       'Advised testing with a different handset to isolate a device-specific fault.',
   'Run Automated Line Test':           'Ran automated line test on the circuit.',
   'Check Provisioning in Portal':      'Checked device provisioning status in the Cloud Voice portal.',
-  'Run Inbound Call Test':             'Completed inbound call test to the reported number to confirm routing.',
+  'Run Inbound Call Test':             'Completed an inbound call test to the reported number.',
   'Raise Engineering Fault':           'Raised engineering fault for further investigation.',
-  'Confirm Direction - Inbound or Outbound':'Confirmed with customer whether one-way audio is on inbound, outbound, or both call directions.',
+  'Confirm Direction - Inbound or Outbound':'Checked with customer whether one-way audio is on inbound, outbound, or both call directions.',
   'Check SIP ALG on Router / Firewall':'Advised customer to verify SIP ALG is disabled on their router / firewall - SIP ALG is a common cause of one-way audio and registration failures.',
-  'Verify RTP Port Range Open (10000-20000 UDP)':'Confirmed RTP media port range (UDP 10000-20000) is open on customer firewall.',
+  'Verify RTP Port Range Open (10000-20000 UDP)':'Checked RTP media port range (UDP 10000-20000) on the customer firewall.',
   'Check NAT / Firewall Rules':        'Reviewed NAT traversal and firewall rule configuration with customer.',
   'Run Call Trace':                    'Ran call trace on the Cloud Voice / SIP Trunks platform and captured results.',
   'Escalate to Voice SME':             'Escalated to Voice SME for further investigation.',
@@ -2202,28 +2225,28 @@ const NOTE_MAP = {
   'Test Wired vs Wireless':            'Advised testing voice service with device connected via wired Ethernet vs WiFi.',
   'Review Call Logs':                  'Reviewed call logs in portal for error codes and fault patterns.',
   'Check SIP Keep-Alive':              'Advised customer to check SIP keep-alive / OPTIONS ping settings on their PBX.',
-  'Verify SIP Credentials in Portal':  'Verified SIP credentials are correct and active in the Cloud Voice portal.',
-  'Confirm IP Connectivity from Device':'Confirmed IP connectivity from the handset / PBX to the BT Cloud Voice platform.',
-  'Check SIP ALG Disabled':            'Confirmed SIP ALG is disabled on the customer\'s router.',
-  'Verify Firewall Allows Port 5060':  'Confirmed SIP port 5060 (UDP/TCP) is open and unblocked by customer firewall.',
+  'Verify SIP Credentials in Portal':  'Verified SIP credentials in the Cloud Voice portal.',
+  'Confirm IP Connectivity from Device':'Checked IP connectivity from the handset / PBX to the BT Cloud Voice platform.',
+  'Check SIP ALG Disabled':            'Checked the SIP ALG setting on the customer\'s router.',
+  'Verify Firewall Allows Port 5060':  'Checked whether customer firewall allows SIP port 5060 (UDP/TCP).',
   'Re-enter Credentials Manually':     'Advised customer to re-enter SIP credentials manually on the device.',
-  'Confirm Number Provisioned':        'Confirmed the reported number is correctly provisioned to the service in the portal.',
+  'Confirm Number Provisioned':        'Checked the reported number is provisioned to the service in the portal.',
   'Check Inbound Routing Rules':       'Reviewed inbound call routing rules in the Cloud Voice portal.',
   'Check Hunt Group / Auto Attendant': 'Checked hunt group and auto attendant configuration for the reported number.',
   'Verify DID Mapping in Portal':      'Verified DID mapping and number assignment in the Cloud Voice portal.',
-  'Confirm SIP Registration Status':   'Confirmed SIP trunk registration status in the Cloud Voice portal.',
+  'Confirm SIP Registration Status':   'Checked SIP trunk registration status in the Cloud Voice portal.',
   'Check Outbound CLI Permissions':    'Verified outbound CLI permissions and calling line ID configuration on the service.',
   'Test to Multiple Numbers':          'Tested outbound calls to multiple external numbers to confirm the fault scope.',
   'Check Outbound Call Barring':       'Checked outbound call barring settings in the portal.',
   'Verify SIP Trunk Channels':         'Checked the number of available SIP trunk channels and concurrent call capacity.',
-  'Confirm App Version Up To Date':    'Confirmed the BT Cloud Voice Express app is on the latest available version.',
+  'Confirm App Version Up To Date':    'Checked the BT Cloud Voice Express app version.',
   'Verify Login Credentials':          'Verified login credentials for the app with the customer.',
   'Check Mobile Data / WiFi Connectivity':'Checked mobile data / WiFi connectivity on the device running the app.',
   'Log Out and Log Back In':           'Advised customer to log out and log back into the app to refresh the session.',
   'Reinstall App':                     'Advised customer to uninstall and reinstall the app.',
   'Check Push Notification Permissions':'Checked push notification permissions are enabled for the app on the device.',
-  'Escalate to Platform Team':         'Escalated to platform team for investigation - configuration confirmed correct.',
-  'Check MSO / Network Status':        'Checked for any MSO or network event affecting the circuit - none confirmed.',
+  'Escalate to Platform Team':         'Escalated to the platform team for investigation.',
+  'Check MSO / Network Status':        'Checked for any MSO or network event affecting the circuit.',
   'Verify Circuit Status':             'Verified circuit status in internal systems.',
   'Check Router Interface':            'Checked router interface and port status with customer.',
   'Check Physical Connectivity':       'Verified physical connectivity of cables and handoffs at customer site.',
@@ -2235,43 +2258,83 @@ const NOTE_MAP = {
   'Review QoS Settings':              'Advised customer to review QoS priority settings on their router.',
   'Compare Against SLA Baseline':      'Compared performance against the SLA baseline for this circuit type.',
   'Escalate to Network Team':          'Escalated to Network Team with test results attached.',
-  'Confirm Service Not On BT Network': 'Confirmed the reported service is not provided over the BT network.',
-  'With Other Provider':               'Confirmed the service in question is with another provider, not BT.',
+  'Confirm Service Not On BT Network': 'Checked whether the reported service is provided over the BT network.',
+  'With Other Provider':               'Checked whether the service in question is with another provider.',
   'Advise Customer to Contact Their Provider':'Advised customer to contact their own provider directly for this issue.',
-  'Confirm Addon on Account in Portal':'Confirmed the addon is showing correctly on the account in the portal.',
-  'Check Order Status':               'Checked order status - confirmed whether provisioning is complete or still pending.',
+  'Confirm Addon on Account in Portal':'Checked whether the addon is displayed on the account in the portal.',
+  'Check Order Status':               'Checked order provisioning status.',
   'Run Provisioning Audit':           'Ran provisioning audit in systems to check for configuration errors.',
-  'Verify Service ID on Order':       'Verified the service ID is correctly linked to the addon order.',
+  'Verify Service ID on Order':       'Verified the service ID is linked to the addon order.',
   'Escalate to Provisioning Team':    'Escalated to provisioning team for further investigation.',
-  'Verify Feature Active in Portal':  'Verified the feature is active and showing correctly in the portal.',
+  'Verify Feature Active in Portal':  'Checked the feature status in the portal.',
   'Check User Permissions':           'Checked user role and permissions in the Cloud Voice portal.',
   'Test Feature Step-by-Step':        'Tested the feature step-by-step with customer on the call.',
-  'Confirm Feature Configuration':    'Confirmed feature configuration is correct in the portal.',
+  'Confirm Feature Configuration':    'Checked feature configuration in the portal.',
   'Check Time Schedule Conflicts':    'Checked for conflicting time schedule or call forwarding rules in the portal.',
-  'Escalate if Config Correct':       'Escalated for platform investigation - configuration confirmed correct.',
-  'Confirm Voicemail Provisioned':    'Confirmed voicemail is provisioned and active on the service.',
+  'Escalate if Config Correct':       'Escalated for platform investigation.',
+  'Confirm Voicemail Provisioned':    'Checked voicemail provisioning and service status.',
   'Test Mailbox Access':              'Tested mailbox access by dialling voicemail and verifying PIN entry.',
   'Check Voicemail Routing in Portal':'Checked voicemail routing, busy/no-answer forwarding settings in portal.',
   'Verify MWI Settings':              'Verified Message Waiting Indicator (MWI) settings on the service.',
   'Reset Voicemail PIN':              'Reset the voicemail PIN for the customer via the portal.',
   'Raise Provisioning Escalation':    'Raised provisioning escalation for voicemail investigation.',
   'Verify Hunt Group Setup in Portal':'Verified hunt group setup, ring type, and member list in the Cloud Voice portal.',
-  'Confirm All Members Active / Registered':'Confirmed all hunt group members are active and registered in the portal.',
-  'Review Ring Type (Cyclic / Simultaneous)':'Reviewed hunt group ring type and confirmed configuration matches customer requirements.',
-  'Test Group Call End-to-End':       'Ran end-to-end group call test to confirm hunt group routing.',
+  'Confirm All Members Active / Registered':'Checked hunt group member status in the portal.',
+  'Review Ring Type (Cyclic / Simultaneous)':'Reviewed hunt group ring type and configuration.',
+  'Test Group Call End-to-End':       'Ran an end-to-end group call test.',
   'Check Ring Timeout Settings':      'Checked ring timeout settings in the hunt group configuration.',
   'Review Auto Attendant Script':     'Reviewed auto attendant menu script and call routing in the portal.',
   'Test Each Menu Option':            'Tested each auto attendant menu option with customer on the call.',
   'Check Business Hours / Time Schedules':'Verified business hours and time schedule configuration in the portal.',
-  'Verify Routing Destination Per Key':'Confirmed call routing destinations for each keypress option in the IVR.',
-  'Check Audio Prompts Uploaded':     'Confirmed audio prompt files are uploaded and assigned correctly in the portal.',
+  'Verify Routing Destination Per Key':'Checked call routing destinations for each keypress option in the IVR.',
+  'Check Audio Prompts Uploaded':     'Checked uploaded audio prompt files and their portal assignments.',
   'Router Reboot':                    'Advised customer to reboot the router / hub.',
   'BQT / Line Test':                  'Ran BQT / automated line test and reviewed results.',
-  'Outage / MSO Check':               'Checked for exchange outage or MSO - none confirmed.',
+  'Outage / MSO Check':               'Checked for any exchange outage or MSO.',
   'NTE / Master Socket Test':         'Advised customer to test from the NTE / master socket to rule out internal wiring.',
   'Engineer Visit Raised':            'Raised an Openreach / BT engineer visit for further investigation.',
   'Escalate to L2 / SME':             'Escalated the issue to Level 2 / SME for further investigation.',
-  'Provisioning Audit':               'Ran provisioning audit to check for any configuration errors on the service.'
+  'Provisioning Audit':               'Ran provisioning audit to check for any configuration errors on the service.',
+  'Check DSL Line Sync / Noise Margin': 'Checked DSL line sync status and noise margin.',
+  'Power Cycle Modem': 'Advised customer to power cycle the modem.',
+  'Check DSL Light on Modem': 'Checked DSL light on modem with customer.',
+  'Check SoADSL Service Profile / Line Setup': 'Checked SoADSL service profile and line setup.',
+  'Check SoADSL Profile / Sync Settings': 'Checked SoADSL profile and sync settings.',
+  'Check SoADSL Profile / Stability': 'Checked SoADSL profile and line stability.',
+  'Verify SoADSL Service Profile': 'Verified SoADSL service profile.',
+  'Test with Alternative Handset': 'Advised customer to test with an alternative handset.',
+  'Confirm Service and Handset Registration Status': 'Checked service and handset registration status.',
+  'Check Inbound and Outbound Call Routing': 'Checked inbound and outbound call routing.',
+  'Verify Call Permissions and Barring': 'Verified call permissions and barring settings.',
+  'Test Inbound and Outbound Calls': 'Tested inbound and outbound calls with customer.',
+  'Confirm Cloud Voice Express App / Handset Is Registered': 'Checked Cloud Voice Express app / handset registration status.',
+  'Verify Customer Can Sign In to Cloud Voice Express': 'Checked customer sign-in to Cloud Voice Express.',
+  'Check Outbound Call Permissions and Barring': 'Checked outbound call permissions and barring.',
+  'Test Calls to Multiple Numbers': 'Tested calls to multiple numbers with customer.',
+  'Confirm Mobile Data / WiFi Connectivity': 'Checked mobile data / WiFi connectivity on the device.',
+  'Escalate to Cloud Voice Express Support': 'Escalated to Cloud Voice Express support.',
+  'Confirm the Issue Affects Webmail and Email Clients': 'Checked whether the issue affects both webmail and email clients.',
+  'Check Mailbox Sign-In and Account Status': 'Checked mailbox sign-in and account status.',
+  'Check Outgoing Server Settings and Authentication': 'Checked outgoing server settings and authentication.',
+  'Check Mailbox Storage Quota': 'Checked mailbox storage quota.',
+  'Test Sending to a Different Recipient': 'Tested sending to a different recipient.',
+  'Check for Service Outage': 'Checked for any service outage.',
+  'Escalate to Email Support': 'Escalated to email support.',
+  'Review Spam, Junk, and Email Rules': 'Reviewed spam, junk and email rules.',
+  'Send a Test Email from a Different Sender': 'Sent a test email from a different sender.',
+  'Confirm the Correct Email Address and Sign-In Page': 'Checked the email address and sign-in page being used.',
+  'Check Webmail Access': 'Checked webmail access.',
+  'Verify Password and Complete Any Security Prompts': 'Verified password and completed any security prompts.',
+  'Check for Account Lock or Service Restriction': 'Checked for account lock or service restriction.',
+  'Test Access from a Different Browser or Device': 'Tested access from a different browser or device.',
+  'Confirm the Email App and Device': 'Confirmed the email app and device in use.',
+  'Verify Incoming and Outgoing Server Settings': 'Verified incoming and outgoing server settings.',
+  'Check Username, Password, and Authentication Settings': 'Checked username, password and authentication settings.',
+  'Confirm the Connection Uses the Required Encryption': 'Checked the connection uses the required encryption settings.',
+  'Test Webmail to Confirm the Mailbox Is Working': 'Tested webmail to check the mailbox is working.',
+  'Confirm the Affected Email Address and Device': 'Confirmed the affected email address and device.',
+  'Test Webmail and an Email Client': 'Tested webmail and an email client.',
+  'Check Mailbox Status and Storage': 'Checked mailbox status and storage.'
 };
 
 function addBadge(text, badgeEl) {
@@ -2312,20 +2375,6 @@ function refreshFlowVisibility() {
   document.getElementById('fault-details-card').style.display   = hideFaultAndTS ? 'none' : 'block';
   document.getElementById('troubleshooting-card').style.display = hideFaultAndTS ? 'none' : 'block';
   document.getElementById('outcome-next-steps-card').style.display = unableToValidate ? 'none' : 'block';
-}
-
-function isUnableToValidateReasonSelected() {
-  return isUnableToValidate() && !!document.getElementById('unable-to-validate-reason')?.value;
-}
-
-function updateStep3NextButtonLabel() {
-  const method = document.getElementById('validation-method').value;
-  const step3NextBtn = document.getElementById('step3-next-btn');
-  if (!step3NextBtn) return;
-  step3NextBtn.textContent =
-    method === 'Unable to Validate' && isUnableToValidateReasonSelected()
-      ? 'Generate Note'
-      : 'Next: Outcome';
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -2372,22 +2421,8 @@ function handleValidationChange() {
   if (step1NextBtn) {
     step1NextBtn.textContent = method === 'Unable to Validate' ? 'Generate Note' : 'Next: Call Handling';
   }
-  updateStep3NextButtonLabel();
 
   refreshFlowVisibility();
-}
-
-function nextOrGenerate(fromStep) {
-  if (!validateStep(fromStep)) return;
-  if (fromStep === 3 && isUnableToValidate()) {
-    if (isUnableToValidateReasonSelected()) {
-      generateNote();
-    } else {
-      alert('Please select an Unable to Validate reason before generating the note.');
-    }
-  } else {
-    goToStep(fromStep + 1);
-  }
 }
 
 function handleSkipValidationReason() {
@@ -2508,6 +2543,7 @@ function selectProduct(value, category) {
 function selectFaultType(category, value) {
   const faultSel = document.getElementById('fault-type');
   if (!faultSel) return;
+  if (faultSel.value === value) return; // already selected: keep notes, since and affected values
   renderFaultTypeBadges(category, value);
   faultSel.value = value;
   handleFaultTypeChange();
@@ -2735,6 +2771,7 @@ function editAgentId() {
 function removeAgentId() {
   if (!confirm('Remove saved Agent ID for this session?')) return;
   sessionStorage.removeItem('agentId');
+  document.getElementById('agent-id').value = '';
   initAgentId();
 }
 
@@ -2940,6 +2977,7 @@ window.addEventListener('DOMContentLoaded', () => {
   renderRikiBadges();
   loadGatekeepingForSession();
   updateLogCounter();
+  document.getElementById('kci-date').value = localISODate();
 });
 
 // ═══════════════════════════════════════════════════════════════════
@@ -3014,14 +3052,21 @@ function generateNote() {
   const riki    = document.getElementById('riki-sent').value;
   const unableTransferDetails = document.getElementById('unable-transfer-context')?.value.trim();
 
-  // Use saved session Agent ID if present, otherwise fall back to input value
-  const agentId = (window.sessionStorage && sessionStorage.getItem('agentId')) || document.getElementById('agent-id').value.trim();
+  const agentEditBox = document.getElementById('agent-id-editable');
+  const agentEditing = !!agentEditBox && agentEditBox.style.display !== 'none';
+  const agentId = agentEditing
+    ? document.getElementById('agent-id').value.trim()
+    : ((window.sessionStorage && sessionStorage.getItem('agentId')) || '');
 
   const unableToValidate = isUnableToValidate();
   const misrouted  = !unableToValidate && isMisrouted();
   const department = document.getElementById('misroute-department').value;
   const misrouteReason = document.getElementById('misroute-reason')?.value.trim();
 
+  if (!unableToValidate && !outcome) {
+    alert('Please select a Call Outcome before generating the note.');
+    return;
+  }
   if (!unableToValidate && outcome.includes('engineer visit booked') && !engDate) {
     alert('Please enter the Engineer Visit Date - it is mandatory for this outcome.');
     return;
@@ -3164,22 +3209,30 @@ function generateNote() {
   saveNoteToLog('call', serviceId, finalNote, {
     serviceId,
     customerName: mandatoryName,
-    mobile
+    mobile,
+    callDate: date
   });
 }
 
 function copyNote() {
+  if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+    alert('Clipboard access is unavailable in this browser context.');
+    return;
+  }
   navigator.clipboard.writeText(document.getElementById('note-output').textContent).then(() => {
     const btn = document.getElementById('copy-btn');
     btn.textContent = '✓ Copied!';
     setTimeout(() => btn.textContent = 'Copy Note', 2000);
+  }).catch(error => {
+    console.error('Unable to copy note.', error);
+    alert('The note could not be copied. Check clipboard permissions and try again.');
   });
 }
 
 function downloadNote() {
   const text = document.getElementById('note-output').textContent;
   const sid  = document.getElementById('service-id').value.trim().replace(/[^a-z0-9_-]/gi,'_') || 'CallNote';
-  const date = document.getElementById('call-date').value || new Date().toISOString().split('T')[0];
+  const date = document.getElementById('call-date').value || localISODate();
   triggerDownload(text, sid + '_' + date + '.txt');
 }
 
@@ -3216,7 +3269,7 @@ function resetCallForm() {
 
   // Reset call date/time back to now
   const now = new Date();
-  document.getElementById('call-date').value = now.toISOString().split('T')[0];
+  document.getElementById('call-date').value = localISODate(now);
   startCallTimeClock();
 
   // Hide all conditional field containers
@@ -3247,7 +3300,7 @@ function resetCallForm() {
   document.getElementById('fec-pitched').value = 'Yes';
   document.getElementById('fec-agreed').value = 'No';
   document.getElementById('fec-reason').value = 'Issue is not resolved';
-  document.getElementById('kci-date').value = '2026-11-06';
+  document.getElementById('kci-date').value = localISODate();
   loadGatekeepingForSession();
   refreshFlowVisibility();
 
@@ -3273,7 +3326,7 @@ function resetCallForm() {
 // ═══════════════════════════════════════════════════════════════════
 let currentStep = 1;
 
-function goToStep(step) {
+function goToStep(step, opts) {
   if (step < 1 || step > 4) return;
   
   // Hide all steps
@@ -3283,7 +3336,9 @@ function goToStep(step) {
   const targetStep = document.getElementById(`step-${step}`);
   if (targetStep) {
     targetStep.classList.add('visible');
-    targetStep.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!(opts && opts.noScroll)) {
+      targetStep.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
   
   // Update step indicator
@@ -3437,15 +3492,42 @@ function nextStep(fromStep) {
 }
 
 function prevStep() {
-  if (currentStep > 1) {
-    goToStep(currentStep - 1);
+  if (currentStep <= 1) return;
+  if (currentStep === 4 && isMisrouted()) {
+    goToStep(2);
+    return;
   }
+  goToStep(currentStep - 1);
 }
 
 // Initialize on page load
 window.addEventListener('DOMContentLoaded', () => {
-  goToStep(1);
+  goToStep(1, { noScroll: true });
 }, { once: true });
+
+(function () {
+  var BADGE_SELECTOR = '.badge-option, .badge-choice, .badge[onclick]';
+  function makeBadgesAccessible(root) {
+    root.querySelectorAll(BADGE_SELECTOR).forEach(function (el) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+    });
+  }
+  var section = document.getElementById('call-notes-section');
+  if (!section) return;
+  makeBadgesAccessible(section);
+  // childList only: setting attributes does not retrigger the observer
+  new MutationObserver(function () { makeBadgesAccessible(section); })
+    .observe(section, { childList: true, subtree: true });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var t = e.target;
+    if (t && t.matches && t.matches(BADGE_SELECTOR) && t.getAttribute('role') === 'button') {
+      e.preventDefault();
+      t.click();
+    }
+  });
+})();
 </script>
 </body>
 </html>
