@@ -812,6 +812,7 @@
           </div>
           <div class="field">
             <label>Reason for transfer *</label>
+            <div id="transfer-reason-badges" class="badge-grid"></div>
             <textarea id="misroute-reason" placeholder="Enter reason for transfer"></textarea>
           </div>
         </div>
@@ -843,6 +844,7 @@
           <option value="EFM / Ethernet"       data-category="broadband">EFM / Ethernet</option>
           <option value="BTnet"                data-category="network">BTnet</option>
           <option value="3rd Party Provider"   data-category="thirdparty">3rd Party Provider</option>
+          <option value="Email"                data-category="email">Email</option>
           <option value="Featureline"          data-category="voice">Featureline</option>
           <option value="BT One Phone"         data-category="voice">BT One Phone</option>
           <option value="Cloud Voice"          data-category="voice">Cloud Voice</option>
@@ -1496,7 +1498,49 @@ function clearSessionLog() {
   updateLogCounter();
 }
 
-function triggerDownload(text, filename) {
+let notesDirectoryHandle = null;
+
+async function triggerDownload(text, filename) {
+  if (typeof window.showDirectoryPicker === 'function') {
+    try {
+      if (!notesDirectoryHandle) {
+        notesDirectoryHandle = await window.showDirectoryPicker({
+          id: 'bt-notes-desktop',
+          mode: 'readwrite',
+          startIn: 'desktop'
+        });
+      }
+
+      const notesFolder = await notesDirectoryHandle.getDirectoryHandle('BT Notes Folder', { create: true });
+      const extensionIndex = filename.lastIndexOf('.');
+      const baseName = extensionIndex > 0 ? filename.slice(0, extensionIndex) : filename;
+      const extension = extensionIndex > 0 ? filename.slice(extensionIndex) : '';
+      let fileHandle;
+
+      for (let suffix = 0; ; suffix++) {
+        const candidate = suffix ? `${baseName} (${suffix})${extension}` : filename;
+        try {
+          await notesFolder.getFileHandle(candidate);
+        } catch (error) {
+          if (error.name !== 'NotFoundError') throw error;
+          fileHandle = await notesFolder.getFileHandle(candidate, { create: true });
+          break;
+        }
+      }
+
+      const writable = await fileHandle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      alert(`Saved to ${notesDirectoryHandle.name}\\BT Notes Folder\\${fileHandle.name}`);
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      alert(`Could not save the note in BT Notes Folder: ${error.message}`);
+      return;
+    }
+  }
+
+  alert('This browser cannot save directly to a Desktop folder. The file will use your browser download settings; move it to Desktop\\BT Notes Folder if needed.');
   const blob = new Blob([text], { type:'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1521,6 +1565,7 @@ const TRANSFER_DEPARTMENTS = {
     'General Order Query'
   ],
   'Billing': [
+    { value: 'Tos2', text: 'Tos2 on the account hence transferring' },
     'Invoice Query',
     'Refund',
     'Credit Request',
@@ -1586,6 +1631,16 @@ const TRANSFER_DEPARTMENTS = {
     'Port Blocking',
     'Trunk Configuration'
   ],
+  'DV': [
+    'Unable to make calls',
+    'Unable to receive calls',
+    'One-way audio',
+    'Registration failure',
+    'No dial tone',
+    'Digital Voice setup',
+    'Digital Voice migration',
+    'Other'
+  ],
   'Addons': [
     'Hunt Group Setup',
     'Voicemail Configuration',
@@ -1645,9 +1700,31 @@ function renderDepartmentBadges() {
   }).join('');
 }
 
+function renderTransferReasonBadges(department) {
+  const wrap = document.getElementById('transfer-reason-badges');
+  const reason = document.getElementById('misroute-reason');
+  if (!wrap || !reason) return;
+  const reasons = TRANSFER_DEPARTMENTS[department] || [];
+  const cur = reason.value;
+  wrap.innerHTML = reasons.map(item => {
+    const badgeLabel = typeof item === 'string' ? item : item.value;
+    const reasonText = typeof item === 'string' ? item : item.text;
+    const active = cur === reasonText ? ' active' : '';
+    const escaped = reasonText.replace(/'/g, "\\'");
+    return `<span class="badge-choice${active}" onclick="selectTransferReason('${escaped}')">${badgeLabel}</span>`;
+  }).join('');
+}
+
+function selectTransferReason(reason) {
+  document.getElementById('misroute-reason').value = reason;
+  const department = document.getElementById('misroute-department').value;
+  renderTransferReasonBadges(department);
+}
+
 function selectDepartment(dept) {
   document.getElementById('misroute-department').value = dept;
   renderDepartmentBadges();
+  renderTransferReasonBadges(dept);
   setOutcome('Call transferring to a different department', null);
   renderOutcomeBadges();
 }
@@ -1669,6 +1746,7 @@ function handleCallHandlingChange() {
   // Reset all fields
   document.getElementById('misroute-department').value = '';
   document.getElementById('misroute-reason').value = '';
+  renderTransferReasonBadges('');
 
   // Show/hide groups
   if (misrouteGroup) misrouteGroup.style.display = val === 'Misrouted Call' ? 'block' : 'none';
@@ -1973,6 +2051,49 @@ const TROUBLESHOOTING_FLOWS = {
       'Confirm Service Not On BT Network',
       'With Other Provider',
       'Advise Customer to Contact Their Provider'
+    ]
+  },
+  Email: {
+    'unable to send emails': [
+      'Confirm the Issue Affects Webmail and Email Clients',
+      'Check Mailbox Sign-In and Account Status',
+      'Check Outgoing Server Settings and Authentication',
+      'Check Mailbox Storage Quota',
+      'Test Sending to a Different Recipient',
+      'Check for Service Outage',
+      'Escalate to Email Support'
+    ],
+    'unable to receive emails': [
+      'Confirm the Issue Affects Webmail and Email Clients',
+      'Check Mailbox Sign-In and Account Status',
+      'Check Mailbox Storage Quota',
+      'Review Spam, Junk, and Email Rules',
+      'Send a Test Email from a Different Sender',
+      'Check for Service Outage',
+      'Escalate to Email Support'
+    ],
+    'email login or access issue': [
+      'Confirm the Correct Email Address and Sign-In Page',
+      'Check Webmail Access',
+      'Verify Password and Complete Any Security Prompts',
+      'Check for Account Lock or Service Restriction',
+      'Test Access from a Different Browser or Device',
+      'Escalate to Email Support'
+    ],
+    'email setup or configuration issue': [
+      'Confirm the Email App and Device',
+      'Verify Incoming and Outgoing Server Settings',
+      'Check Username, Password, and Authentication Settings',
+      'Confirm the Connection Uses the Required Encryption',
+      'Test Webmail to Confirm the Mailbox Is Working',
+      'Escalate to Email Support'
+    ],
+    'other email fault': [
+      'Confirm the Affected Email Address and Device',
+      'Test Webmail and an Email Client',
+      'Check Mailbox Status and Storage',
+      'Check for Service Outage',
+      'Escalate to Email Support'
     ]
   },
   addons: {
@@ -2324,6 +2445,13 @@ const FAULT_TYPES = {
     { value: 'call relates to a different provider', text: 'Different Provider' },
     { value: 'other fault',                           text: 'Other' }
   ],
+  email: [
+    { value: 'unable to send emails',          text: 'Unable to Send' },
+    { value: 'unable to receive emails',       text: 'Unable to Receive' },
+    { value: 'email login or access issue',    text: 'Login / Access' },
+    { value: 'email setup or configuration issue', text: 'Setup / Configuration' },
+    { value: 'other email fault',              text: 'Other' }
+  ],
   addons: [
     { value: 'provisioning issue',              text: 'Provisioning' },
     { value: 'feature not working as expected', text: 'Feature Not Working' },
@@ -2343,6 +2471,7 @@ const PRODUCT_OPTIONS = [
   { value: 'EFM / Ethernet',          category: 'broadband', label: 'Ethernet' },
   { value: 'BTnet',                   category: 'network',   label: 'BTnet' },
   { value: '3rd Party Provider',      category: 'thirdparty',label: '3rd Party Provider' },
+  { value: 'Email',                   category: 'email',     label: 'Email' },
   { value: 'Featureline',             category: 'voice',     label: 'Featureline' },
   { value: 'BT One Phone',            category: 'voice',     label: 'One Phone' },
   { value: 'Cloud Voice',             category: 'voice',     label: 'Cloud Voice' },
