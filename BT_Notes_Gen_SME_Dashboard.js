@@ -32,8 +32,8 @@
     <div class="bt-sme-head"><div><h2 id="bt-sme-title">SME Call Flow Dashboard</h2><p class="bt-sme-muted">Local prototype. Only sessions captured in this browser tab are shown. No SharePoint sync.</p></div>
     <div class="bt-sme-tools"><button type="button" id="bt-sme-refresh">Refresh</button><button type="button" id="bt-sme-export">Export JSON</button><button type="button" id="bt-sme-close">Close</button></div></div>
     <div class="bt-sme-stats" id="bt-sme-stats" aria-live="polite"></div>
-    <div class="bt-sme-tools" style="margin-bottom:12px"><label for="bt-sme-filter">Call status</label><select id="bt-sme-filter"><option value="all">All</option><option value="Draft">Draft</option><option value="Completed">Completed</option></select><span class="bt-sme-muted" id="bt-sme-update"></span></div>
-    <div class="bt-sme-scroll"><table><thead><tr><th>Advisor EIN</th><th>Session</th><th>Product</th><th>Fault type</th><th>Stage</th><th>Checks selected</th><th>Outcome</th><th>Status</th><th>Updated</th></tr></thead><tbody id="bt-sme-rows"></tbody></table></div>
+    <div class="bt-sme-tools" style="margin-bottom:12px"><label for="bt-sme-filter">Call status</label><select id="bt-sme-filter"><option value="all">All</option><option value="In Progress">In Progress</option><option value="Completed">Completed</option></select><span class="bt-sme-muted" id="bt-sme-update"></span></div>
+    <div class="bt-sme-scroll"><table><thead><tr><th>Advisor EIN</th><th>Session</th><th>Product</th><th>Fault type</th><th>Stage</th><th>Checks selected</th><th>Outcome</th><th>Notes</th><th>Status</th><th>Updated</th></tr></thead><tbody id="bt-sme-rows"></tbody></table></div>
     <p class="bt-sme-muted">Selected troubleshooting badges are not proof of completed checks. EIN is an identifier, not authenticated identity. Never use this view as access control.</p>
   </section>`;
   document.body.appendChild(modal);
@@ -48,14 +48,14 @@
     const items=all.filter(x=>filter==='all'||x.Status===filter).sort((a,b)=>String(b.Last_Updated||'').localeCompare(String(a.Last_Updated||'')));
     const unique=new Set(all.map(x=>x.Advisor_ID).filter(Boolean));
     const stats=$('bt-sme-stats');stats.replaceChildren();
-    [['Recorded calls',all.length],['Unique EINs',unique.size],['Draft calls',all.filter(x=>x.Status!=='Completed').length],['Completed',all.filter(x=>x.Status==='Completed').length]].forEach(([label,n])=>{
+    [['Recorded calls',all.length],['Unique EINs',unique.size],['In-progress calls',all.filter(x=>x.Status!=='Completed').length],['Completed',all.filter(x=>x.Status==='Completed').length]].forEach(([label,n])=>{
       const card=document.createElement('div');card.className='bt-sme-stat';text(card,'span',label);text(card,'strong',n);stats.appendChild(card);
     });
     const body=$('bt-sme-rows');body.replaceChildren();
-    if(!items.length){const tr=document.createElement('tr'),td=text(tr,'td','No local records match this filter.');td.colSpan=9;body.appendChild(tr);}
+    if(!items.length){const tr=document.createElement('tr'),td=text(tr,'td','No local records match this filter.');td.colSpan=10;body.appendChild(tr);}
     for(const x of items.slice(0,300)){
       const tr=document.createElement('tr');
-      [x.Advisor_ID,x.Session_ID,x.Product||'Not selected',x.Fault_Type||'Not selected',x.Current_Stage,x.Troubleshooting_Status,x.Call_Outcome||'Pending',x.Status||'Draft',fmt(x.Last_Updated)].forEach(v=>text(tr,'td',v));
+      [x.Advisor_ID,x.Session_ID,x.Product||'Not selected',x.Fault_Type||'Not selected',x.Current_Stage,(Array.isArray(x.Selected_Checks)&&x.Selected_Checks.length ? x.Selected_Checks.join('; ') : 'None selected'),x.Call_Outcome||'Pending',x.Notes_Generated||'No',x.Status||'In Progress',fmt(x.Last_Updated)].forEach(v=>text(tr,'td',v));
       body.appendChild(tr);
     }
     $('bt-sme-update').textContent='Refreshed '+new Date().toLocaleTimeString('en-GB');
